@@ -47,7 +47,7 @@ export default handler(async (req, res) => {
   const ref = db.collection("reviews").doc(`${lid}_${u.uid}`);
   const prev = await ref.get();
   await ref.set({
-    listingId: lid, sellerId: listing.data().uid, uid: u.uid, name: au.displayName || "Customer",
+    listingId: lid, listingTitle: listing.data().title, sellerId: listing.data().uid,
     rating: stars, text: body, verified: true,
     createdAt: prev.exists ? prev.data().createdAt : admin.firestore.FieldValue.serverTimestamp(),
     updatedAt: admin.firestore.FieldValue.serverTimestamp(),
