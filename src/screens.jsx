@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { addDoc, collection, deleteDoc, doc, onSnapshot, query, serverTimestamp, where } from "firebase/firestore";
 import { db } from "./firebase.js";
 import { api, naira } from "./api.js";
 import { Btn, Icon } from "./ui.jsx";
 import { I } from "./icons.jsx";
-import { Gallery, MediaPicker, coverOf, opt } from "./media.jsx";
+import { Gallery, ItemPicker, Lightbox, MediaPicker, cleanMedia, coverOf, itemsOf, opt } from "./media.jsx";
 
 export const CATS = {
   service: ["Design & creative", "Tech & development", "Writing & translation", "Teaching & tutoring", "Home & repairs", "Beauty & wellness", "Business & consulting", "Other"],
@@ -12,7 +13,11 @@ export const CATS = {
 };
 const EMOJI = { "Design & creative": "✏️", "Tech & development": "💻", "Writing & translation": "📝", "Teaching & tutoring": "📚", "Home & repairs": "🔧", "Beauty & wellness": "💆", "Business & consulting": "💼", Fashion: "👗", Electronics: "📱", "Home & living": "🛋️", "Food & drink": "🍲", "Art & handmade": "🎨", Beauty: "💄", "Books & media": "📖", Other: "✨" };
 const hue = (s = "") => [...s].reduce((a, c) => a + c.charCodeAt(0), 0) % 360;
-const priceText = (i) => (i.priceNgn ? naira(i.priceNgn) + (i.unit ? ` · ${i.unit}` : "") : i.price || "");
+const priceText = (i) => {
+  if (!i.priceNgn) return i.price || "";
+  const many = (i.media || []).filter((m) => m.price).length > 1;
+  return (many ? "From " : "") + naira(i.priceNgn) + (i.unit ? ` · ${i.unit}` : "");
+};
 
 export function Tile({ i, fav, onFav, onOpen }) {
   const h = hue(i.title);
@@ -95,17 +100,23 @@ function PostForm({ user, onPosted }) {
   const [media, setMedia] = useState([]); const [up, setUp] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const kind = (k) => setF({ ...f, kind: k, category: CATS[k][0], unit: k === "service" ? "per project" : "" });
+
+  const withPrices = f.kind === "product";
+  const itemPrices = withPrices ? media.filter((m) => m.type === "image" && Number.isInteger(m.price) && m.price >= 100).map((m) => m.price) : [];
+
   const submit = async (e) => {
     e.preventDefault();
-    const price = parseInt(f.priceNgn, 10);
-    if (!(price >= 100)) return setErr("Enter a price of ₦100 or more.");
+    if (withPrices && media.some((m) => m.type === "image" && m.price && m.price < 100)) return setErr("Each photo price must be ₦100 or more.");
+    const price = itemPrices.length ? Math.min(...itemPrices) : parseInt(f.priceNgn, 10);
+    if (!(price >= 100)) return setErr("Enter a price of ₦100 or more, or add a price under each photo.");
     if (f.kind === "product" && media.length === 0) return setErr("Add at least one photo or video of your product.");
     if (up) return setErr("Wait for the upload to finish.");
     setBusy(true); setErr("");
     try {
+      const clean = cleanMedia(media, withPrices);
       await addDoc(collection(db, "listings"), {
         kind: f.kind, title: f.title.trim(), category: f.category, priceNgn: price, unit: f.unit, location: f.location.trim(),
-        description: f.description.trim(), whatsapp: f.whatsapp.trim(), media, image: coverOf(media),
+        description: f.description.trim(), whatsapp: f.whatsapp.trim(), media: clean, image: coverOf(clean),
         uid: user.uid, owner: user.displayName || "Member", email: user.email || "", createdAt: serverTimestamp(),
       });
       onPosted();
@@ -117,12 +128,13 @@ function PostForm({ user, onPosted }) {
       <div className="seg full">{["service", "product"].map((k) => <button type="button" key={k} className={f.kind === k ? "on" : ""} onClick={() => kind(k)}>{k === "service" ? "I offer a service" : "I sell a product"}</button>)}</div>
       <input placeholder={f.kind === "service" ? "What do you do? e.g. Wedding photographer" : "Product name"} value={f.title} onChange={set("title")} maxLength={120} required />
       <select value={f.category} onChange={set("category")}>{CATS[f.kind].map((c) => <option key={c}>{c}</option>)}</select>
-      <div className="two"><input inputMode="numeric" placeholder="Price in ₦" value={f.priceNgn} onChange={(e) => setF({ ...f, priceNgn: e.target.value.replace(/\D/g, "") })} required />
+      <div className="two"><input inputMode="numeric" placeholder={itemPrices.length ? "Set per photo below" : "Price in ₦"} value={f.priceNgn} required={itemPrices.length === 0}
+        onChange={(e) => setF({ ...f, priceNgn: e.target.value.replace(/\D/g, "") })} />
         {f.kind === "service" ? <select value={f.unit} onChange={set("unit")}><option>per project</option><option>per hour</option><option>per day</option></select> : <input placeholder="City, Country" value={f.location} onChange={set("location")} required />}</div>
       {f.kind === "service" && <input placeholder="City, Country" value={f.location} onChange={set("location")} required />}
       <textarea rows={4} placeholder="Describe what you offer, experience, delivery or shipping." value={f.description} onChange={set("description")} maxLength={2000} required />
       <input inputMode="tel" placeholder="WhatsApp number with country code (optional)" value={f.whatsapp} onChange={set("whatsapp")} />
-      <MediaPicker media={media} setMedia={setMedia} setBusy={setUp} required={f.kind === "product"} />
+      <MediaPicker media={media} setMedia={setMedia} setBusy={setUp} showPrice={withPrices} required={withPrices} />
       {err && <p className="msg err">{err}</p>}
       <Btn type="submit" className="block" disabled={busy || up}>{busy ? "Posting…" : "Publish"}</Btn>
     </form>
@@ -166,31 +178,40 @@ export function Profile({ user, profile, items, favs, onOpen, openAuth, signOut 
 }
 
 export function Detail({ i, user, onClose, openAuth }) {
+  const items = itemsOf(i);
+  const firstPriced = items.findIndex((m) => m.price);
+  const [sel, setSel] = useState(firstPriced >= 0 ? firstPriced : null);
+  const [view, setView] = useState(null);
   const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
   const wa = i.whatsapp?.replace(/\D/g, ""); const mine = user?.uid === i.uid;
+  const amount = sel !== null && items[sel]?.price ? items[sel].price : i.priceNgn;
+
   const pay = async () => {
     if (!user) return openAuth();
     setBusy(true); setErr("");
-    try { const { url } = await api("initialize", { listingId: i.id }); location.href = url; }
+    try { const { url } = await api("initialize", { listingId: i.id, itemIndex: sel }); location.href = url; }
     catch (x) { setErr(x.message); setBusy(false); }
   };
   return (
     <div className="scrim" onClick={onClose}>
       <div className="sheet detail" onClick={(e) => e.stopPropagation()}>
-        <Gallery i={i} />
+        <Gallery i={i} onOpen={setView} />
+        {items.length > 0 && <small className="hint">Tap a photo to view it full screen</small>}
         <span className="tag">{i.category}</span>
         <h2 style={{ textAlign: "left" }}>{i.title}</h2>
         <p className="price">{priceText(i)}</p>
         <p className="desc full">{i.description}</p>
         <p className="meta">{i.owner} · {i.location}</p>
+        <ItemPicker items={items} sel={sel} setSel={setSel} />
         {err && <p className="msg err">{err}</p>}
         {mine ? <p className="msg ok">This is your listing.</p> : <>
-          {i.priceNgn && <Btn className="block" icon={I.lock} onClick={pay} disabled={busy}>{busy ? "Opening Paystack…" : `Pay ${naira(i.priceNgn)} securely`}</Btn>}
+          {amount && <Btn className="block" icon={I.lock} onClick={pay} disabled={busy}>{busy ? "Opening Paystack…" : `Pay ${naira(amount)} securely`}</Btn>}
           <div className="two">
             {wa && <Btn kind="wa" icon={Icon.chat} onClick={() => window.open(`https://wa.me/${wa}?text=${encodeURIComponent(`Hi, I saw "${i.title}" on Flare.`)}`, "_blank")}>WhatsApp</Btn>}
             {i.email && <Btn kind="ghost" icon={Icon.mail} onClick={() => (location.href = `mailto:${i.email}?subject=${encodeURIComponent(i.title)}`)}>Email</Btn>}
           </div></>}
       </div>
+      {view !== null && createPortal(<Lightbox items={items} start={view} onClose={() => setView(null)} />, document.body)}
     </div>
   );
 }
