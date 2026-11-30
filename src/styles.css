@@ -204,3 +204,24 @@ main{max-width:1000px;margin:0 auto;padding:8px 20px 140px}
 .lb-x{position:absolute;top:calc(12px + env(safe-area-inset-top));right:14px;z-index:2;width:42px;height:42px;border-radius:50%;border:0;background:rgba(255,255,255,.18);color:#fff;font-size:26px;line-height:1;cursor:pointer}
 .lb-bar{display:flex;justify-content:space-between;gap:12px;align-items:center;color:#fff;padding:12px 18px calc(14px + env(safe-area-inset-bottom));font-size:14px}
 .lb-bar b{font-size:15px;text-align:right}
+
+.stars i{font-style:normal;color:#d9d9de}.stars i.on{color:#ffb400}
+.rate{font-size:12px;color:var(--mute)}.rate b{color:var(--ink)}
+.rv{display:grid;gap:14px;border-top:1px solid #eee;padding-top:16px;margin-top:6px}
+.rv-head{display:flex;justify-content:space-between;align-items:center;gap:8px}.rv-head h3{font-size:18px}
+.rv-head span{display:flex;gap:6px;align-items:center}.rv-head b{font-size:20px}.rv-head small{color:var(--mute)}
+.rv-dist{display:grid;gap:5px}
+.rv-dist>div{display:grid;grid-template-columns:28px 1fr 24px;gap:8px;align-items:center;font-size:12px;color:var(--mute)}
+.rv-bar{height:7px;border-radius:99px;background:#f0f0f3;overflow:hidden}.rv-bar i{display:block;height:100%;background:#ffb400;border-radius:99px}
+.rv-form{display:grid;gap:10px;background:#f7f7f9;border-radius:16px;padding:14px}
+.rv-form textarea{width:100%;border:1px solid var(--line);border-radius:12px;padding:12px;font-size:16px;outline:0;background:#fff}
+.rv-pick{display:flex;gap:6px}
+.rv-pick button{background:none;border:0;font-size:36px;line-height:1;color:#d9d9de;cursor:pointer;padding:0}.rv-pick button.on{color:#ffb400}
+.rv-item{display:grid;gap:4px;padding:12px 0;border-top:1px solid #f0f0f3}
+.rv-top{display:flex;justify-content:space-between;gap:8px;align-items:center}.rv-top b{font-size:14px}
+.rv-item p{font-size:14px;color:#333;white-space:pre-wrap;word-break:break-word}
+.rv-meta{display:flex;gap:10px;align-items:center;font-size:12px;color:var(--mute);flex-wrap:wrap}
+.rv-ver{background:#eafaf0;color:#0b6b35;padding:2px 8px;border-radius:99px;font-weight:600;font-size:11px}
+.rv-act{background:none;border:0;color:var(--brand);font-weight:600;font-size:12px;cursor:pointer;padding:0}.rv-act.red{color:#d70015}
+.rv-note{color:var(--mute);font-size:14px}
+.rv-link{background:none;border:0;color:var(--brand);font-weight:600;font-size:14px;cursor:pointer;text-align:left;padding:0}
