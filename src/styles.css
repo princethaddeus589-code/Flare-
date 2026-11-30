@@ -225,3 +225,11 @@ main{max-width:1000px;margin:0 auto;padding:8px 20px 140px}
 .rv-act{background:none;border:0;color:var(--brand);font-weight:600;font-size:12px;cursor:pointer;padding:0}.rv-act.red{color:#d70015}
 .rv-note{color:var(--mute);font-size:14px}
 .rv-link{background:none;border:0;color:var(--brand);font-weight:600;font-size:14px;cursor:pointer;text-align:left;padding:0}
+
+.rv-sum{display:flex;align-items:center;gap:8px;background:#fff;border-radius:18px;padding:14px 16px;margin-bottom:10px}
+.rv-sum b{font-size:26px;letter-spacing:-.02em}.rv-sum small{color:var(--mute);margin-left:auto}
+.rv-card{background:#fff;border-radius:18px;padding:14px 16px;margin-bottom:8px;display:grid;gap:6px}
+.rv-card p{font-size:14px;color:#333;white-space:pre-wrap;word-break:break-word}
+.rv-prod{background:none;border:0;padding:0;text-align:left;color:var(--brand);font-weight:600;font-size:13px;cursor:pointer}
+.rv-prod:disabled{color:var(--mute);cursor:default}
+.rv-new{background:var(--brand);color:#fff;padding:2px 8px;border-radius:99px;font-weight:600;font-size:11px}
