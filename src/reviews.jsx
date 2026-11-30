@@ -97,3 +97,37 @@ export function Reviews({ i, user, isAdmin, openAuth }) {
     </section>
   );
 }
+
+export function SellerReviews({ user, items, onOpen }) {
+  const [list, setList] = useState([]);
+  useEffect(() => onSnapshot(query(collection(db, "reviews"), where("sellerId", "==", user.uid)),
+    (s) => setList(s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0))),
+    () => {}), [user.uid]);
+
+  const byId = Object.fromEntries(items.map((x) => [x.id, x]));
+  const n = list.length;
+  const avg = n ? list.reduce((s, r) => s + r.rating, 0) / n : 0;
+
+  return (<>
+    <div className="sec"><h3>Reviews on my products</h3></div>
+    {n === 0 ? <p className="rv-note">No reviews yet. When customers review what you sell, they appear here.</p> : (<>
+      <div className="rv-sum"><b>{avg.toFixed(1)}</b><Stars value={avg} size={18} /><small>{n} {n === 1 ? "review" : "reviews"}</small></div>
+      {list.map((r) => {
+        const l = byId[r.listingId];
+        const fresh = r.createdAt && Date.now() - r.createdAt.seconds * 1000 < 3 * 86400000;
+        return (
+          <div className="rv-card" key={r.id}>
+            <div className="rv-top"><b>{r.name}</b><Stars value={r.rating} size={14} /></div>
+            <button className="rv-prod" disabled={!l} onClick={() => l && onOpen(l)}>{l ? l.title : r.listingTitle || "Product"}</button>
+            <p>{r.text}</p>
+            <div className="rv-meta">
+              <span className="rv-ver">Verified purchase</span>
+              {fresh && <span className="rv-new">New</span>}
+              <span>{r.createdAt ? new Date(r.createdAt.seconds * 1000).toLocaleDateString() : "just now"}</span>
+            </div>
+          </div>
+        );
+      })}
+    </>)}
+  </>);
+}
