@@ -6,7 +6,7 @@ import { api, naira } from "./api.js";
 import { Btn, Icon } from "./ui.jsx";
 import { I } from "./icons.jsx";
 import { Gallery, ItemPicker, Lightbox, MediaPicker, cleanMedia, coverOf, itemsOf, opt } from "./media.jsx";
-import { Rating, Reviews } from "./reviews.jsx";
+import { Rating, Reviews, SellerReviews } from "./reviews.jsx";
 
 export const CATS = {
   service: ["Design & creative", "Tech & development", "Writing & translation", "Teaching & tutoring", "Home & repairs", "Beauty & wellness", "Business & consulting", "Other"],
@@ -173,6 +173,7 @@ export function Profile({ user, profile, items, favs, onOpen, openAuth, signOut 
     {mine.length === 0 ? <Empty text="You haven't posted anything yet." /> : mine.map((i) => (
       <div className="row" key={i.id}><div onClick={() => onOpen(i)}><b>{i.title}</b><small>{priceText(i)}</small></div>
         <button onClick={() => confirm("Delete this listing?") && deleteDoc(doc(db, "listings", i.id))}>Delete</button></div>))}
+    <SellerReviews user={user} items={items} onOpen={onOpen} />
     {saved.length > 0 && <><div className="sec"><h3>Saved</h3></div>{saved.map((i) => <div className="row" key={i.id} onClick={() => onOpen(i)}><div><b>{i.title}</b><small>{priceText(i)}</small></div></div>)}</>}
     <Btn kind="ghost" className="block" onClick={signOut} style={{ marginTop: 24 }}>Sign out</Btn>
   </>);
