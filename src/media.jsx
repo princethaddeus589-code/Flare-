@@ -1,16 +1,27 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { upload } from "@vercel/blob/client";
-import { api } from "./api.js";
+import { api, naira } from "./api.js";
 
 const MAX_FILES = 6, MAX_IMG = 25 * 1024 * 1024, MAX_VID = 50 * 1024 * 1024;
 
 export const opt = (u = "") => u;
+export const itemsOf = (i) => (i.media && i.media.length ? i.media : i.image ? [{ url: i.image, type: "image" }] : []);
+const thumbOf = (m) => (m.type === "video" ? m.poster || "" : m.url);
 export const coverOf = (media) => {
   const m = media.find((x) => x.type === "image") || media.find((x) => x.poster);
-  return m ? (m.type === "image" ? m.url : m.poster) : "";
+  return m ? thumbOf(m) : "";
 };
+// Removes empty values (Firestore rejects undefined) and keeps prices only for products
+export const cleanMedia = (media, withPrices) => media.map((m) => {
+  const o = { url: m.url, type: m.type };
+  if (m.poster) o.poster = m.poster;
+  if (withPrices && m.type === "image") {
+    if (Number.isInteger(m.price) && m.price >= 100) o.price = m.price;
+    if (m.label && m.label.trim()) o.label = m.label.trim().slice(0, 60);
+  }
+  return o;
+});
 
-// Shrinks big phone photos to about 1600 px before upload (faster pages, less storage)
 async function shrink(file) {
   try {
     const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
@@ -23,7 +34,6 @@ async function shrink(file) {
   } catch { return file; }
 }
 
-// Grabs a cover picture from a video (may fail on some phones; then the video shows without a cover)
 function makePoster(file) {
   return new Promise((resolve) => {
     const v = document.createElement("video");
@@ -46,28 +56,27 @@ async function send(file, onPct) {
   const { ticket, uid } = await api("upload-ticket", {});
   const name = (file.name || "file").replace(/[^\w.-]+/g, "_").slice(-60);
   const blob = await upload(`flare/${uid}/${name}`, file, {
-    access: "public",
-    handleUploadUrl: "/api/blob-upload",
-    clientPayload: ticket,
-    contentType: file.type || undefined,
-    onUploadProgress: (p) => onPct(Math.round(p.percentage)),
+    access: "public", handleUploadUrl: "/api/blob-upload", clientPayload: ticket,
+    contentType: file.type || undefined, onUploadProgress: (p) => onPct(Math.round(p.percentage)),
   });
   return blob.url;
 }
 
-export function MediaPicker({ media, setMedia, setBusy, required }) {
+/* ---------- Seller: add photos, each with its own name and price ---------- */
+export function MediaPicker({ media, setMedia, setBusy, showPrice, required }) {
   const input = useRef(); const [pct, setPct] = useState(null); const [err, setErr] = useState("");
+  const update = (k, patch) => setMedia((prev) => prev.map((m, j) => (j === k ? { ...m, ...patch } : m)));
 
   const pick = async (e) => {
     const files = [...e.target.files]; e.target.value = "";
     setErr(""); setBusy(true);
-    let list = [...media];
+    let count = media.length, hasVid = media.some((m) => m.type === "video");
     try {
       for (const file of files) {
         const vid = file.type.startsWith("video"), img = file.type.startsWith("image");
         if (!vid && !img) { setErr("Only photos and videos are allowed."); continue; }
-        if (list.length >= MAX_FILES) { setErr(`You can add up to ${MAX_FILES} files.`); break; }
-        if (vid && list.some((m) => m.type === "video")) { setErr("Add one video per listing."); continue; }
+        if (count >= MAX_FILES) { setErr(`You can add up to ${MAX_FILES} files.`); break; }
+        if (vid && hasVid) { setErr("Add one video per listing."); continue; }
         if (file.size > (vid ? MAX_VID : MAX_IMG)) { setErr(vid ? "Videos must be under 50 MB." : "Photos must be under 25 MB."); continue; }
         setPct(0);
         let item;
@@ -76,11 +85,11 @@ export function MediaPicker({ media, setMedia, setBusy, required }) {
           const pb = await makePoster(file);
           const poster = pb ? await send(new File([pb], "cover.jpg", { type: "image/jpeg" }), () => {}) : "";
           item = { url, type: "video", poster };
+          hasVid = true;
         } else {
           item = { url: await send(await shrink(file), setPct), type: "image" };
         }
-        list = [...list, item];
-        setMedia(list);
+        setMedia((prev) => [...prev, item]); count += 1;
       }
     } catch (x) { setErr(x.message || "Upload failed. Try again."); }
     setPct(null); setBusy(false);
@@ -88,35 +97,97 @@ export function MediaPicker({ media, setMedia, setBusy, required }) {
 
   return (
     <div className="mp">
-      <div className="mp-head"><b>Photos and video{required ? " *" : ""}</b><small>{media.length}/{MAX_FILES} · one video up to 50 MB</small></div>
-      <div className="mp-grid">
-        {media.map((m, i) => (
-          <div className="mp-item" key={m.url}>
-            {(m.type === "video" ? m.poster : m.url) ? <img src={m.type === "video" ? m.poster : m.url} alt="" /> : <span className="mp-play" style={{ position: "static", transform: "none", margin: "auto" }}>🎬</span>}
-            {m.type === "video" && <span className="mp-play">▶</span>}
-            <button type="button" aria-label="Remove" onClick={() => setMedia(media.filter((_, k) => k !== i))}>×</button>
+      <div className="mp-head"><b>Photos and video{required ? " *" : ""}</b><small>{media.length}/{MAX_FILES}</small></div>
+      {showPrice && <small className="mp-tip">Selling different items? Add a name and price under each photo. Buyers pick the one they want.</small>}
+      {media.map((m, k) => (
+        <div className="mp-row" key={m.url}>
+          <div className="mp-th">
+            {thumbOf(m) ? <img src={thumbOf(m)} alt="" /> : <span>🎬</span>}
+            {m.type === "video" && <i className="mp-play">▶</i>}
           </div>
-        ))}
-        {media.length < MAX_FILES && (
-          <button type="button" className="mp-add" disabled={pct !== null} onClick={() => input.current.click()}>
-            {pct !== null ? `${pct}%` : <><span>+</span>Add</>}
-          </button>
-        )}
-      </div>
+          <div className="mp-fields">
+            {m.type === "video" ? <small>Video</small> : showPrice ? (<>
+              <input placeholder="Name (optional), e.g. Black and yellow tee" value={m.label || ""} maxLength={60} onChange={(e) => update(k, { label: e.target.value })} />
+              <div className="mp-price"><span>₦</span>
+                <input inputMode="numeric" placeholder="Price for this photo" value={m.price || ""} onChange={(e) => { const d = e.target.value.replace(/\D/g, ""); update(k, { price: d ? parseInt(d, 10) : undefined }); }} />
+              </div></>) : <small>Photo</small>}
+          </div>
+          <button type="button" className="mp-x" aria-label="Remove" onClick={() => setMedia((prev) => prev.filter((_, j) => j !== k))}>×</button>
+        </div>
+      ))}
+      {media.length < MAX_FILES && (
+        <button type="button" className="mp-add2" disabled={pct !== null} onClick={() => input.current.click()}>
+          {pct !== null ? `Uploading ${pct}%` : media.length ? "+ Add another photo or video" : "+ Add photo or video"}
+        </button>
+      )}
       <input ref={input} type="file" accept="image/*,video/*" multiple hidden onChange={pick} />
       {err && <p className="msg err">{err}</p>}
     </div>
   );
 }
 
-export function Gallery({ i }) {
-  const items = i.media?.length ? i.media : i.image ? [{ url: i.image, type: "image" }] : [];
+/* ---------- Buyer: gallery, item chooser, full-screen viewer ---------- */
+export function Gallery({ i, onOpen }) {
+  const items = itemsOf(i);
   if (!items.length) return null;
   return (
     <div className="gallery">
-      {items.map((m) => m.type === "video"
-        ? <video key={m.url} src={m.url} poster={m.poster || undefined} controls playsInline preload="metadata" />
-        : <img key={m.url} src={m.url} alt="" onError={(e) => (e.currentTarget.style.display = "none")} />)}
+      {items.map((m, k) => (
+        <div className="gal-item" key={m.url} onClick={() => onOpen(k)}>
+          {thumbOf(m) ? <img src={thumbOf(m)} alt="" onError={(e) => (e.currentTarget.style.display = "none")} /> : <span className="gal-vid">🎬</span>}
+          {m.type === "video" && <i className="mp-play">▶</i>}
+          {m.price ? <span className="gal-price">{naira(m.price)}</span> : null}
+          {items.length > 1 && <span className="gal-count">{k + 1}/{items.length}</span>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function ItemPicker({ items, sel, setSel }) {
+  const priced = items.map((m, k) => ({ m, k })).filter(({ m }) => m.price);
+  if (priced.length < 2) return null;
+  return (
+    <div className="pick">
+      <b>Choose an item</b>
+      {priced.map(({ m, k }) => (
+        <button type="button" key={m.url} className={`pick-row ${sel === k ? "on" : ""}`} onClick={() => setSel(k)}>
+          <span className="pick-th">{thumbOf(m) ? <img src={thumbOf(m)} alt="" /> : "🎬"}</span>
+          <span className="pick-t">{m.label || `Item ${k + 1}`}</span>
+          <span className="pick-p">{naira(m.price)}</span>
+          <i className="pick-dot" />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Lightbox({ items, start = 0, onClose }) {
+  const box = useRef(); const [n, setN] = useState(start);
+  useEffect(() => {
+    const prev = document.body.style.overflow; document.body.style.overflow = "hidden";
+    const key = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", key);
+    if (box.current) box.current.scrollLeft = start * box.current.clientWidth;
+    return () => { document.body.style.overflow = prev; window.removeEventListener("keydown", key); };
+  }, []);
+  const cur = items[n];
+  return (
+    <div className="lb" role="dialog" aria-label="Photo viewer">
+      <button className="lb-x" aria-label="Close" onClick={onClose}>×</button>
+      <div className="lb-track" ref={box} onScroll={(e) => setN(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}>
+        {items.map((m) => (
+          <figure className="lb-slide" key={m.url} onClick={onClose}>
+            {m.type === "video"
+              ? <video src={m.url} poster={m.poster || undefined} controls playsInline onClick={(e) => e.stopPropagation()} />
+              : <img src={m.url} alt={m.label || ""} onClick={(e) => e.stopPropagation()} />}
+          </figure>
+        ))}
+      </div>
+      <div className="lb-bar">
+        <span>{n + 1} / {items.length}</span>
+        {cur && (cur.label || cur.price) ? <b>{cur.label}{cur.label && cur.price ? " · " : ""}{cur.price ? naira(cur.price) : ""}</b> : null}
+      </div>
     </div>
   );
 }
