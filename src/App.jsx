@@ -80,6 +80,6 @@ export default function App() {
     </nav>
     {toast && <div className="toast" role="status">{toast}</div>}
     {authOpen && <Auth onClose={() => setAuthOpen(false)} />}
-    {detail && <Detail i={detail} user={user} onClose={() => setDetail(null)} openAuth={() => { setDetail(null); needAuth(); }} />}
+    {detail && <Detail i={detail} user={user} isAdmin={isAdmin} onClose={() => setDetail(null)} openAuth={() => { setDetail(null); needAuth(); }} />}
   </>);
 }
