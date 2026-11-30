@@ -162,3 +162,45 @@ main{max-width:1000px;margin:0 auto;padding:8px 20px 140px}
 .track{width:max-content}
 .track span{flex:none}
 .s2 .promise{opacity:1}
+
+/* Seller: photo rows with name and price */
+.mp{display:grid;gap:10px}
+.mp-head{display:flex;justify-content:space-between;align-items:baseline}.mp-head b{font-size:14px}.mp-head small{color:var(--mute);font-size:12px}
+.mp-tip{color:var(--mute);font-size:12px;line-height:1.4}
+.mp-row{display:grid;grid-template-columns:72px 1fr auto;gap:10px;align-items:center;background:#f7f7f9;border-radius:16px;padding:10px}
+.mp-th{position:relative;width:72px;height:72px;border-radius:12px;overflow:hidden;background:#e9e9ee;display:grid;place-items:center}
+.mp-th img{width:100%;height:100%;object-fit:cover;display:block}
+.mp-play{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:30px;height:30px;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;display:grid;place-items:center;font-size:12px;font-style:normal}
+.mp-fields{display:grid;gap:6px;min-width:0}.mp-fields small{color:var(--mute)}
+.mp-fields input{padding:9px 12px!important;font-size:15px!important;border-radius:10px!important}
+.mp-price{display:flex;align-items:center;gap:6px}.mp-price span{font-weight:700;color:var(--mute)}
+.mp-x{width:28px;height:28px;border-radius:50%;border:0;background:rgba(0,0,0,.08);font-size:18px;line-height:1;cursor:pointer;align-self:start}
+.mp-add2{border:2px dashed var(--line);background:#fff;border-radius:16px;padding:14px;font-weight:600;color:var(--brand);cursor:pointer;font-size:15px}
+.mp-add2:disabled{color:var(--mute)}
+
+/* Buyer: gallery that always fits, item chooser */
+.gallery{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
+.gallery::-webkit-scrollbar{display:none}
+.gallery>.gal-item{position:relative;flex:none;width:100%;height:min(55vh,380px);border-radius:18px;overflow:hidden;background:#f2f2f5;display:grid;place-items:center;scroll-snap-align:center;cursor:zoom-in}
+.gal-item img{max-width:100%;max-height:100%;object-fit:contain;display:block}
+.gal-vid{font-size:44px}
+.gal-price{position:absolute;left:10px;bottom:10px;background:var(--ink);color:#fff;padding:6px 12px;border-radius:999px;font-weight:700;font-size:14px}
+.gal-count{position:absolute;right:10px;bottom:10px;background:rgba(0,0,0,.55);color:#fff;padding:4px 10px;border-radius:999px;font-size:12px}
+.hint{color:var(--mute);font-size:12px;text-align:center}
+.sheet img{max-width:100%}
+.pick{display:grid;gap:8px}.pick>b{font-size:14px}
+.pick-row{display:grid;grid-template-columns:44px 1fr auto 22px;gap:10px;align-items:center;text-align:left;background:#f7f7f9;border:2px solid transparent;border-radius:14px;padding:8px 12px 8px 8px;cursor:pointer}
+.pick-row.on{border-color:var(--brand);background:#fff4f0}
+.pick-th{width:44px;height:44px;border-radius:10px;overflow:hidden;background:#e9e9ee;display:grid;place-items:center}.pick-th img{width:100%;height:100%;object-fit:cover}
+.pick-t{font-size:14px;font-weight:600;min-width:0;word-break:break-word}.pick-p{font-weight:700;font-size:14px}
+.pick-dot{width:20px;height:20px;border-radius:50%;border:2px solid var(--line)}.pick-row.on .pick-dot{border:6px solid var(--brand)}
+
+/* Full-screen viewer */
+.lb{position:fixed;inset:0;z-index:200;background:#000;display:flex;flex-direction:column}
+.lb-track{flex:1;min-height:0;display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
+.lb-track::-webkit-scrollbar{display:none}
+.lb-slide{flex:none;width:100vw;height:100%;margin:0;display:grid;place-items:center;scroll-snap-align:center}
+.lb-slide img,.lb-slide video{max-width:100vw;max-height:100%;object-fit:contain;display:block}
+.lb-x{position:absolute;top:calc(12px + env(safe-area-inset-top));right:14px;z-index:2;width:42px;height:42px;border-radius:50%;border:0;background:rgba(255,255,255,.18);color:#fff;font-size:26px;line-height:1;cursor:pointer}
+.lb-bar{display:flex;justify-content:space-between;gap:12px;align-items:center;color:#fff;padding:12px 18px calc(14px + env(safe-area-inset-bottom));font-size:14px}
+.lb-bar b{font-size:15px;text-align:right}
