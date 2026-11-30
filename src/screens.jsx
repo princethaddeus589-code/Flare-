@@ -6,6 +6,7 @@ import { api, naira } from "./api.js";
 import { Btn, Icon } from "./ui.jsx";
 import { I } from "./icons.jsx";
 import { Gallery, ItemPicker, Lightbox, MediaPicker, cleanMedia, coverOf, itemsOf, opt } from "./media.jsx";
+import { Rating, Reviews } from "./reviews.jsx";
 
 export const CATS = {
   service: ["Design & creative", "Tech & development", "Writing & translation", "Teaching & tutoring", "Home & repairs", "Beauty & wellness", "Business & consulting", "Other"],
@@ -28,7 +29,7 @@ export function Tile({ i, fav, onFav, onOpen }) {
         <button className="heart" aria-label="Save" onClick={(e) => { e.stopPropagation(); onFav(i.id); }}>{I.heart(fav)}</button>
       </div>
       <h4>{i.title}</h4>
-      <p>{priceText(i)}</p>
+      <p>{priceText(i)}</p><Rating i={i} />
     </article>
   );
 }
@@ -177,7 +178,7 @@ export function Profile({ user, profile, items, favs, onOpen, openAuth, signOut 
   </>);
 }
 
-export function Detail({ i, user, onClose, openAuth }) {
+export function Detail({ i, user, isAdmin, onClose, openAuth }) {
   const items = itemsOf(i);
   const firstPriced = items.findIndex((m) => m.price);
   const [sel, setSel] = useState(firstPriced >= 0 ? firstPriced : null);
@@ -210,6 +211,7 @@ export function Detail({ i, user, onClose, openAuth }) {
             {wa && <Btn kind="wa" icon={Icon.chat} onClick={() => window.open(`https://wa.me/${wa}?text=${encodeURIComponent(`Hi, I saw "${i.title}" on Flare.`)}`, "_blank")}>WhatsApp</Btn>}
             {i.email && <Btn kind="ghost" icon={Icon.mail} onClick={() => (location.href = `mailto:${i.email}?subject=${encodeURIComponent(i.title)}`)}>Email</Btn>}
           </div></>}
+        <Reviews i={i} user={user} isAdmin={isAdmin} openAuth={openAuth} />
       </div>
       {view !== null && createPortal(<Lightbox items={items} start={view} onClose={() => setView(null)} />, document.body)}
     </div>
