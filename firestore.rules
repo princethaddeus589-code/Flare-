@@ -99,7 +99,16 @@ service cloud.firestore {
           && request.resource.data.get('url', '').size() <= 700
           && (request.resource.data.get('text', '').size() > 0
               || request.resource.data.get('url', '').matches('^https://[A-Za-z0-9]+\\.public\\.blob\\.vercel-storage\\.com/.*'));
-        allow update, delete: if false;
+        // Senders can edit or delete (blank out) their own messages
+        allow update: if request.auth != null
+          && resource.data.from == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'edited', 'deleted', 'url', 'name'])
+          && request.resource.data.get('text', '') is string
+          && request.resource.data.get('text', '').size() <= 2000
+          && (request.resource.data.get('url', '') == resource.data.get('url', '')
+              || request.resource.data.get('url', '') == '')
+          && (request.resource.data.get('deleted', false) == true || !blockedPair(chatId));
+        allow delete: if false;
       }
     }
 
