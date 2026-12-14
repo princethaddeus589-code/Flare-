@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { collection, deleteDoc, doc, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, where } from "firebase/firestore";
 import { auth, db } from "./firebase.js";
@@ -6,11 +6,14 @@ import { api } from "./api.js";
 import Intro from "./Intro.jsx";
 import Auth from "./Auth.jsx";
 import Admin from "./Admin.jsx";
-import Chat, { isUnread, keysOf } from "./Chat.jsx";
+import Chat, { chatId, isUnread, keysOf } from "./Chat.jsx";
+import CallLayer from "./Call.jsx";
+import { disablePush, enablePush, pushState } from "./push.js";
 import { I } from "./icons.jsx";
 import { Detail, Explore, Home, Orders, Profile, Sell } from "./screens.jsx";
 
 const NAV = [["home", I.home, "Home"], ["explore", I.grid, "Explore"], ["sell", I.plus, "Sell"], ["chat", I.chat, "Chat"], ["orders", I.bag, "Orders"], ["profile", I.user, "Profile"]];
+const secs = (t) => (t && t.seconds ? t.seconds : 0);
 
 export default function App() {
   const [intro, setIntro] = useState(() => !sessionStorage.getItem("flare-intro"));
@@ -19,13 +22,20 @@ export default function App() {
   const [items, setItems] = useState([]);
   const [favs, setFavs] = useState(new Set());
   const [chats, setChats] = useState([]);
+  const [chatsReady, setChatsReady] = useState(false);
+  const [blocked, setBlocked] = useState(new Set());
   const [chatWith, setChatWith] = useState(null);
+  const [callTo, setCallTo] = useState(null);
   const [tab, setTab] = useState("home");
   const [cat, setCat] = useState("");
   const [authOpen, setAuthOpen] = useState(false);
   const [detail, setDetail] = useState(null);
   const [toast, setToast] = useState("");
   const [isAdmin, setIsAdmin] = useState(false);
+  const tabRef = useRef(tab); tabRef.current = tab;
+  const blockedRef = useRef(blocked); blockedRef.current = blocked;
+  const seen = useRef(null);
+  const pendingChat = useRef(new URLSearchParams(location.search).get("chat"));
 
   useEffect(() => onAuthStateChanged(auth, setUser), []);
   useEffect(() => {
@@ -41,7 +51,7 @@ export default function App() {
     return () => { a(); b(); };
   }, [user]);
 
-  // Public chat profile (name only) so other people can find you by searching
+  // Public chat profile (name only) so people can find you by searching
   useEffect(() => {
     if (!user) return;
     const sync = () => {
@@ -53,13 +63,47 @@ export default function App() {
     return () => clearTimeout(t);
   }, [user]);
 
-  // Live list of my conversations
+  // People I blocked
   useEffect(() => {
-    if (!user) { setChats([]); return; }
-    return onSnapshot(query(collection(db, "chats"), where("members", "array-contains", user.uid)),
-      (s) => setChats(s.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) }))), () => {});
+    if (!user) { setBlocked(new Set()); return; }
+    return onSnapshot(query(collection(db, "blocks"), where("blocker", "==", user.uid)),
+      (s) => setBlocked(new Set(s.docs.map((d) => d.data().blocked))), () => {});
   }, [user]);
-  const unread = user ? chats.filter((c) => isUnread(c, user.uid)).length : 0;
+
+  // My conversations, plus a pop-up when a new message arrives while I'm on another screen
+  useEffect(() => {
+    if (!user) { setChats([]); setChatsReady(false); seen.current = null; return; }
+    return onSnapshot(query(collection(db, "chats"), where("members", "array-contains", user.uid)),
+      (s) => {
+        const list = s.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) }));
+        if (seen.current) {
+          list.forEach((c) => {
+            if (c.lastFrom && c.lastFrom !== user.uid && secs(c.lastAt) > (seen.current[c.id] || 0) && tabRef.current !== "chat" && !blockedRef.current.has(c.lastFrom)) {
+              setToast(`New message from ${c.names?.[c.lastFrom] || "someone"}`);
+            }
+          });
+        }
+        seen.current = Object.fromEntries(list.map((c) => [c.id, secs(c.lastAt)]));
+        setChats(list); setChatsReady(true);
+      }, () => {});
+  }, [user]);
+  const unread = user ? chats.filter((c) => !blocked.has(c.members.find((m) => m !== user.uid)) && isUnread(c, user.uid)).length : 0;
+
+  // Refresh the push token each session if notifications are already allowed
+  useEffect(() => {
+    if (user) pushState().then((s) => s === "granted" && enablePush(false)).catch(() => {});
+  }, [user]);
+
+  // Opened from a notification: /?chat=<their id>
+  useEffect(() => {
+    const uid = pendingChat.current;
+    if (!uid || !user || !chatsReady) return;
+    pendingChat.current = null;
+    history.replaceState({}, "", "/");
+    const c = chats.find((x) => x.id === chatId(user.uid, uid));
+    setChatWith({ uid, name: c?.names?.[uid] || "Member" });
+    setTab("chat");
+  }, [user, chatsReady]);
 
   // Back from Paystack: confirm the payment with the server, then show the order.
   useEffect(() => {
@@ -83,6 +127,7 @@ export default function App() {
   const go = (t) => { setTab(t); window.scrollTo(0, 0); };
   const finishIntro = () => { sessionStorage.setItem("flare-intro", "1"); setIntro(false); };
   const startChat = (uid, name) => { setDetail(null); setChatWith({ uid, name: name || "Seller" }); go("chat"); };
+  const logout = async () => { await disablePush(); signOut(auth); };
 
   return (<>
     {intro && <Intro onDone={finishIntro} />}
@@ -95,9 +140,9 @@ export default function App() {
       {tab === "home" && <Home user={user} items={items} favs={favs} onFav={onFav} onOpen={open} go={go} setCat={setCat} startPost={() => go("sell")} />}
       {tab === "explore" && <Explore items={items} favs={favs} onFav={onFav} onOpen={open} cat={cat} setCat={setCat} />}
       {tab === "sell" && <Sell user={user} profile={profile} openAuth={needAuth} onPosted={() => { setToast("Your listing is live."); go("profile"); }} />}
-      {tab === "chat" && <Chat user={user} chats={chats} openWith={chatWith} onOpened={() => setChatWith(null)} openAuth={needAuth} />}
+      {tab === "chat" && <Chat user={user} chats={chats} blocked={blocked} openWith={chatWith} onOpened={() => setChatWith(null)} onCall={setCallTo} openAuth={needAuth} />}
       {tab === "orders" && <Orders user={user} openAuth={needAuth} />}
-      {tab === "profile" && <Profile user={user} profile={profile} items={items} favs={favs} onOpen={open} openAuth={needAuth} signOut={() => signOut(auth)} />}
+      {tab === "profile" && <Profile user={user} profile={profile} items={items} favs={favs} onOpen={open} openAuth={needAuth} signOut={logout} />}
       {tab === "admin" && isAdmin && <Admin />}
     </main>
     <nav className="dock" aria-label="Main">
@@ -111,5 +156,6 @@ export default function App() {
     {toast && <div className="toast" role="status">{toast}</div>}
     {authOpen && <Auth onClose={() => setAuthOpen(false)} />}
     {detail && <Detail i={detail} user={user} isAdmin={isAdmin} onChat={startChat} onClose={() => setDetail(null)} openAuth={() => { setDetail(null); needAuth(); }} />}
+    {user && <CallLayer user={user} request={callTo} onRequestDone={() => setCallTo(null)} />}
   </>);
 }
