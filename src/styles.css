@@ -295,3 +295,19 @@ main{max-width:1000px;margin:0 auto;padding:8px 20px 140px}
 .cb{width:76px;height:76px;border-radius:50%;border:0;background:rgba(255,255,255,.16);color:#fff;font-size:13px;font-weight:600;cursor:pointer}
 .cb.red{background:#e53935}.cb.green{background:#2fbf71}
 .callnote{position:fixed;top:calc(12px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:300;background:#1d1d1f;color:#fff;padding:12px 18px;border-radius:16px;font-size:14px;max-width:90vw}
+
+/* Bottom bar with labels, settings, chat extras */
+.dock button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.dock button small{font-size:10px;font-weight:600;line-height:1}
+.dock button.sellbtn small{display:none}
+.settings{background:#fff;border-radius:24px;padding:18px;margin:0 0 18px;display:grid;gap:12px;box-shadow:0 4px 18px rgba(0,0,0,.05)}
+.settings label{display:grid;gap:6px;font-size:13px;font-weight:600}
+.settings input,.settings select{font-size:16px;padding:11px 14px;border:1px solid #ddd;border-radius:14px;background:#fff;color:#222}
+.settings button{border:0;border-radius:999px;padding:12px;background:#ff4000;color:#fff;font-weight:700}
+.settings .set-photo{justify-items:center}
+.set-photo img,.set-photo span{width:88px;height:88px;border-radius:50%;object-fit:cover;display:grid;place-items:center;background:#e4f5d8;font-size:34px}
+.down{position:absolute;right:14px;bottom:92px;width:42px;height:42px;border-radius:50%;border:0;background:#fff;color:#222;box-shadow:0 3px 14px rgba(0,0,0,.2);display:grid;place-items:center}
+.day{align-self:center;background:#eee;color:#555;border-radius:999px;padding:4px 12px;font-size:12px;font-weight:600}
+.bub{user-select:none;-webkit-user-select:none}
+.reacts{display:flex;justify-content:space-around;font-size:28px;margin-bottom:8px}
+.reacts button{border:0;background:none;font-size:28px}
