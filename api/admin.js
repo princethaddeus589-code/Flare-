@@ -21,6 +21,10 @@ export default handler(async (req, res) => {
     await db.collection("listings").doc(String(body.id)).delete();
     return res.json({ ok: true });
   }
+    if (body.view === "resolve-report") {
+    await db.collection("reports").doc(String(body.id)).update({ status: "resolved" });
+    return res.json({ ok: true });
+  }
   if (body.view === "set-user-disabled") {
     if (body.uid === me.uid) throw httpErr(400, "You can't suspend your own account.");
     await admin.auth().updateUser(String(body.uid), { disabled: !!body.disabled });
@@ -29,12 +33,17 @@ export default handler(async (req, res) => {
   }
   if (body.view !== "dashboard") throw httpErr(400, "Unknown request.");
 
-  const [authList, listSnap, orderSnap, userDocs] = await Promise.all([
+    const [authList, listSnap, orderSnap, userDocs, reportSnap] = await Promise.all([
     admin.auth().listUsers(1000),
     db.collection("listings").orderBy("createdAt", "desc").limit(500).get(),
     db.collection("orders").orderBy("createdAt", "desc").limit(500).get(),
     db.collection("users").get(),
+    db.collection("reports").orderBy("createdAt", "desc").limit(200).get(),
   ]);
+  const reports = reportSnap.docs.map((d) => {
+    const x = d.data();
+    return { id: d.id, reporterName: x.reporterName, reportedUid: x.reportedUid, reportedName: x.reportedName, reason: x.reason, details: x.details || "", status: x.status, evidence: x.evidence || [], created: ms(x.createdAt) };
+  });
   const payout = {}; userDocs.forEach((d) => (payout[d.id] = d.data()));
 
   const listings = listSnap.docs.map((d) => {
@@ -57,5 +66,5 @@ export default handler(async (req, res) => {
 
   const revenue = orders.reduce((s, o) => s + (o.amountNgn || 0), 0);
   const pct = Number(process.env.PLATFORM_FEE_PERCENT || 5);
-  res.json({ users, listings, orders, stats: { revenue, platformShare: Math.round((revenue * pct) / 100), pct } });
+  res.json({ users, listings, orders, report,. stats: { revenue, platformShare: Math.round((revenue * pct) / 100), pct } });
 });
