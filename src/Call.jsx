@@ -6,12 +6,32 @@ import { api } from "./api.js";
 const mmss = (s) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 const DONE = ["ended", "declined", "missed"];
 
+// Writes the call into the chat. The message id is the call id, so it is saved only once.
+async function saveCallToChat(user, peer, callId, status, secs) {
+  const id = [user.uid, peer.uid].sort().join("_");
+  const chat = doc(db, "chats", id);
+  const text = status === "answered" ? "📞 Voice call" : status === "declined" ? "📞 Declined call" : "📞 Missed voice call";
+  try {
+    await setDoc(chat, { members: [user.uid, peer.uid].sort(), names: { [user.uid]: user.displayName || "Member", [peer.uid]: peer.name || "Member" } }, { merge: true });
+    await setDoc(doc(db, "chats", id, "messages", callId), { from: user.uid, kind: "text", text, call: { status, secs }, createdAt: serverTimestamp() });
+    await updateDoc(chat, { lastText: text, lastFrom: user.uid, lastAt: serverTimestamp(), ["reads." + user.uid]: serverTimestamp() });
+  } catch (e) { console.warn("Call not saved to chat", e); }
+}
+
 export default function CallLayer({ user, request, onRequestDone }) {
   const [incoming, setIncoming] = useState(null);
   const [call, setCall] = useState(null); // { id, name, status }
   const [muted, setMuted] = useState(false); const [secs, setSecs] = useState(0); const [note, setNote] = useState("");
   const pc = useRef(null), mic = useRef(null), audio = useRef(null), subs = useRef([]), timers = useRef([]);
   const pendingIce = useRef([]), statusRef = useRef("");
+  const [mini, setMini] = useState(false);
+  const log = useRef(null); // the outgoing call still to be saved in the chat
+  const finishLog = (status) => {
+    const l = log.current; if (!l) return;
+    log.current = null;
+    const result = l.at ? "answered" : status === "declined" ? "declined" : "missed";
+    saveCallToChat(user, l.peer, l.id, result, l.at ? Math.round((Date.now() - l.at) / 1000) : 0);
+  };
 
   const teardown = () => {
     subs.current.forEach((u) => u()); subs.current = [];
@@ -20,7 +40,7 @@ export default function CallLayer({ user, request, onRequestDone }) {
     mic.current?.getTracks().forEach((t) => t.stop()); mic.current = null;
     if (audio.current) audio.current.srcObject = null;
     pendingIce.current = []; statusRef.current = "";
-    setCall(null); setSecs(0); setMuted(false);
+    setCall(null); setSecs(0); setMuted(false); setMini(false);
   };
   useEffect(() => teardown, []);
 
@@ -61,6 +81,7 @@ export default function CallLayer({ user, request, onRequestDone }) {
     } catch { teardown(); setNote("Could not place the call. This person may have blocked you."); return; }
     live = true; queue.forEach(sendCand);
     statusRef.current = "ringing";
+    log.current = { id: callRef.id, peer, at: null };
     api("push", { action: "call", callId: callRef.id }).catch(() => {});
     setCall({ id: callRef.id, name: peer.name, status: "ringing" });
 
@@ -72,8 +93,10 @@ export default function CallLayer({ user, request, onRequestDone }) {
         answered = true;
         await pc.current.setRemoteDescription(new RTCSessionDescription(d.answer)); flushIce();
       }
+      if (d.status === "active" && log.current && !log.current.at) log.current.at = Date.now();
       if (d.status === "active") setCall((c) => c && { ...c, status: "active" });
       if (DONE.includes(d.status)) {
+        finishLog(d.status);
         setNote(d.status === "declined" ? `${peer.name} declined the call.` : d.status === "missed" ? `${peer.name} didn’t answer.` : "");
         teardown();
       }
@@ -97,7 +120,7 @@ export default function CallLayer({ user, request, onRequestDone }) {
     subs.current.push(onSnapshot(collection(callRef, "callerCandidates"), (s) => s.docChanges().forEach((ch) => ch.type === "added" && addIce(ch.doc.data()))));
   };
   const decline = () => { if (incoming) updateDoc(doc(db, "calls", incoming.id), { status: "declined" }).catch(() => {}); setIncoming(null); };
-  const hangup = () => { if (call) updateDoc(doc(db, "calls", call.id), { status: "ended", endedAt: serverTimestamp() }).catch(() => {}); teardown(); };
+  const hangup = () => { finishLog("ended"); if (call) updateDoc(doc(db, "calls", call.id), { status: call.status === "ringing" ? "missed" : "ended", endedAt: serverTimestamp() }).catch(() => {}); teardown(); };
   const toggleMute = () => { mic.current?.getAudioTracks().forEach((t) => (t.enabled = muted)); setMuted(!muted); };
 
   // Someone is calling me
@@ -108,6 +131,7 @@ export default function CallLayer({ user, request, onRequestDone }) {
         const fresh = s.docs.map((x) => ({ id: x.id, ...x.data({ serverTimestamps: "estimate" }) }))
           .filter((c) => Date.now() - (c.createdAt?.toMillis?.() ?? Date.now()) < 60000);
         setIncoming(fresh[0] || null);
+        if (!fresh[0] && !pc.current) setMini(false);
       }, () => {});
   }, [user]);
 
@@ -143,22 +167,33 @@ export default function CallLayer({ user, request, onRequestDone }) {
   return (<>
     <audio ref={audio} autoPlay playsInline />
     {note && !call && !incoming && <div className="callnote" onClick={() => setNote("")}>{note}</div>}
-    {incoming && !call && (
+    {mini && (call || incoming) && (
+      <div style={{ position: "fixed", zIndex: 200, left: 8, right: 8, top: "calc(env(safe-area-inset-top, 0px) + 8px)", display: "flex", gap: 8, alignItems: "center", background: "#111", color: "#fff", borderRadius: 16, padding: "10px 12px" }}>
+        <b style={{ flex: 1 }} onClick={() => setMini(false)}>📞 {call ? `${call.name} · ${call.status === "active" ? mmss(secs) : "Calling…"}` : `${incoming.callerName} is calling…`}</b>
+        {call ? <button className="adminbtn" style={{ background: "#d33", margin: 0 }} onClick={hangup}>End</button> : <>
+          <button className="adminbtn" style={{ background: "#d33", margin: 0 }} onClick={decline}>Decline</button>
+          <button className="adminbtn" style={{ background: "#1a9d55", margin: 0 }} onClick={accept}>Accept</button>
+        </>}
+      </div>
+    )}
+    {incoming && !call && !mini && (
       <div className="callui">
         <div className="big">{(incoming.callerName || "?")[0].toUpperCase()}</div>
         <h2>{incoming.callerName}</h2><p>Incoming voice call…</p>
+        <button className="cb" onClick={() => setMini(true)}>Show chat</button>
         <div className="callbtns">
           <button className="cb red" onClick={decline}>Decline</button>
           <button className="cb green" onClick={accept}>Accept</button>
         </div>
       </div>
     )}
-    {call && (
+    {call && !mini && (
       <div className="callui">
         <div className="big">{(call.name || "?")[0].toUpperCase()}</div>
         <h2>{call.name}</h2>
         <p>{call.status === "active" ? mmss(secs) : "Calling…"}</p>
         {note && <p>{note}</p>}
+        <button className="cb" onClick={() => setMini(true)}>Show chat</button>
         <div className="callbtns">
           <button className="cb" onClick={toggleMute}>{muted ? "Unmute" : "Mute"}</button>
           <button className="cb red" onClick={hangup}>End</button>
