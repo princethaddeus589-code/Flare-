@@ -170,7 +170,7 @@ export default function Admin() {
       </div>
 
       <div className="chips" style={{ paddingTop: 6 }}>
-        {[["activity", "Activity"], ["users", "Users"], ["listings", "Listings"], ["payments", "Payments"]].map(([k, l]) =>
+        {[["activity", "Activity"], ["users", "Users"], ["listings", "Listings"], ["payments", "Payments"], ["reports", "Reports"]].map(([k, l]) =>
           <button key={k} className={tab === k ? "on" : ""} onClick={() => switchTab(k)}>{l}</button>)}
       </div>
       <label className="searchbtn field"><input placeholder="Search names, emails, titles…" value={q} onChange={(e) => { setQ(e.target.value); setMore(40); }} /></label>
@@ -203,6 +203,20 @@ export default function Admin() {
             <button className="ad-act red" onClick={() => act({ view: "delete-listing", id: l.id }, "Delete this listing for everyone?")}>Delete</button>
           </div>)} />}
 
+         {tab === "reports" && <Rows list={(d.reports || []).filter((r) => has(r.reportedName, r.reporterName, r.reason, r.details))} render={(r) => (
+          <div className="ad-row" key={r.id}>
+            <div className="ad-av">🚩</div>
+            <div className="ad-main"><b>{r.reportedName} reported for {r.reason}</b>
+              <small>By {r.reporterName} · {ago(r.created)} · {r.status}</small>
+              {r.details && <small>“{r.details}”</small>}
+              {(r.evidence || []).map((e, k) => <small key={k}>{e.from === r.reportedUid ? "Them" : "Reporter"}: {e.text || e.kind}</small>)}
+            </div>
+            <div style={{ display: "grid", gap: 6 }}>
+              <button className="ad-act red" onClick={() => act({ view: "set-user-disabled", uid: r.reportedUid, disabled: true }, "Suspend this account?")}>Suspend</button>
+              {r.status !== "resolved" && <button className="ad-act" onClick={() => act({ view: "resolve-report", id: r.id })}>Resolve</button>}
+            </div>
+          </div>)} />}
+        
         {tab === "payments" && <Rows list={orders.filter((o) => has(o.title, o.buyerName, o.buyerEmail, o.sellerName, o.reference))} render={(o) => (
           <div className="ad-row" key={o.reference}>
             <div className="ad-av">💳</div>
