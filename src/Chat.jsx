@@ -45,11 +45,34 @@ const Avatar = ({ name, size = 46 }) => (
   </span>
 );
 
+const dur = (n) => (n < 60 ? `${n} sec` : `${Math.round(n / 60)} min`);
+const at = (t) => t?.toMillis?.() || 0;
+const clock = (t) => (t ? new Date(at(t)).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "");
+
+function Ticks({ m, chat, peer }) {
+  const sent = at(m.createdAt);
+  const read = !m.pending && at(chat?.reads?.[peer]) >= sent;
+  const got = read || (!m.pending && at(chat?.delivered?.[peer]) >= sent);
+  return (
+    <svg width="18" height="11" viewBox="0 0 18 11" fill="none" stroke={read ? "#34c6ff" : "currentColor"} strokeWidth="1.8" style={{ marginLeft: 4, verticalAlign: "-1px" }} aria-label={read ? "Read" : got ? "Delivered" : "Sent"}>
+      <path d="m1 6 3 3 7-8" />{got && <path d="m8 8 1 1 7-8" />}
+    </svg>
+  );
+}
+
 function Body({ m, mine, onView }) {
+  if (m.deleted) return <p style={{ fontStyle: "italic", opacity: 0.7 }}>🚫 This message was deleted</p>;
   if (m.call) {
     const { status, secs: n } = m.call;
-    const label = status === "answered" ? `Voice call · ${mmss(n || 0)}` : mine ? (status === "declined" ? "Call declined" : "No answer") : "Missed voice call";
-    return <p style={status !== "answered" && !mine ? { color: "#d33", fontWeight: 600 } : undefined}>📞 {label}</p>;
+    const ok = status === "answered";
+    const title = ok || mine ? "Voice call" : "Missed voice call";
+    const sub = ok ? dur(n || 0) : mine ? (status === "declined" ? "Declined" : "No answer") : "Tap the phone to call back";
+    return (
+      <div style={{ display: "flex", gap: 12, alignItems: "center", minWidth: 180 }}>
+        <span style={{ width: 42, height: 42, borderRadius: "50%", background: "rgba(0,0,0,.18)", display: "grid", placeItems: "center", color: !ok && !mine ? "#d33" : "inherit", fontSize: 20 }}>{mine ? "↗" : "↙"}📞</span>
+        <div><b>{title}</b><br /><small>{sub}</small></div>
+      </div>
+    );
   }
   if (m.kind === "image") return <img className="m-img" src={m.url} alt="" onClick={() => onView([{ url: m.url, type: "image" }])} />;
   if (m.kind === "video") return <video className="m-vid" src={m.url} controls playsInline preload="metadata" />;
@@ -110,6 +133,8 @@ function Thread({ user, peer, chats, blocked, onBack, onCall }) {
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const [up, setUp] = useState(null); const [rec, setRec] = useState(null);
   const [menu, setMenu] = useState(false); const [report, setReport] = useState(false); const [view, setView] = useState(null);
+  const [picked, setPicked] = useState(null); const [reply, setReply] = useState(null); const [editing, setEditing] = useState(null);
+  const input = useRef();
   const end = useRef(); const file = useRef(); const recRef = useRef(null);
   recRef.current = rec;
 
@@ -120,7 +145,7 @@ function Thread({ user, peer, chats, blocked, onBack, onCall }) {
   useEffect(() => {
     if (!exists) return;
     return onSnapshot(query(collection(db, "chats", id, "messages"), orderBy("createdAt", "desc"), limit(100)),
-      (s) => setMsgs(s.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) })).reverse()), () => {});
+      (s) => setMsgs(s.docs.map((d) => ({ id: d.id, pending: d.metadata.hasPendingWrites, ...d.data({ serverTimestamps: "estimate" }) })).reverse()), () => {});
   }, [id, exists]);
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [msgs.length]);
   useEffect(() => {
@@ -136,7 +161,8 @@ function Thread({ user, peer, chats, blocked, onBack, onCall }) {
     if (!exists) {
       await setDoc(ref, { members: [user.uid, peer.uid].sort(), names: { [user.uid]: user.displayName || "Member", [peer.uid]: peer.name || "Member" }, reads: {} }, { merge: true });
     }
-    await addDoc(collection(ref, "messages"), { from: user.uid, text: "", createdAt: serverTimestamp(), ...payload });
+    await addDoc(collection(ref, "messages"), { from: user.uid, text: "", createdAt: serverTimestamp(), ...payload, ...(reply ? { replyTo: reply } : {}) });
+    setReply(null);
     await updateDoc(ref, { lastText: previewOf(payload), lastFrom: user.uid, lastAt: serverTimestamp(), ["reads." + user.uid]: serverTimestamp() });
     api("push", { action: "message", chatId: id }).catch(() => {});
   };
@@ -145,10 +171,30 @@ function Thread({ user, peer, chats, blocked, onBack, onCall }) {
     e.preventDefault();
     const t = text.trim();
     if (!t || busy) return;
+    if (editing) {
+      const m = editing; setEditing(null); setText("");
+      try {
+        await updateDoc(doc(db, "chats", id, "messages", m.id), { text: t, edited: true });
+        if (msgs[msgs.length - 1]?.id === m.id) await updateDoc(ref, { lastText: t.slice(0, 120) });
+      } catch { setErr("Could not edit the message."); }
+      return;
+    }
     setBusy(true); setErr(""); setText("");
     try { await post({ kind: "text", text: t }); }
     catch { setErr("Message not sent. You may be offline, or this person may have blocked you."); setText(t); }
     setBusy(false);
+  };
+
+  const pick = (e, m) => { if (!m.deleted && !["IMG", "VIDEO", "AUDIO", "A"].includes(e.target.tagName)) setPicked(m); };
+  const startReply = (m) => { setPicked(null); setEditing(null); setReply({ id: m.id, from: m.from, text: m.call ? "📞 Voice call" : previewOf(m) }); input.current?.focus(); };
+  const startEdit = (m) => { setPicked(null); setReply(null); setEditing(m); setText(m.text); input.current?.focus(); };
+  const remove = async (m) => {
+    setPicked(null);
+    if (!confirm("Delete this message for everyone?")) return;
+    try {
+      await updateDoc(doc(db, "chats", id, "messages", m.id), { deleted: true, text: "", url: "", name: "" });
+      if (msgs[msgs.length - 1]?.id === m.id) await updateDoc(ref, { lastText: "🚫 Message deleted" });
+    } catch { setErr("Could not delete the message."); }
   };
 
   const sendFile = async (f, extra = {}) => {
@@ -205,13 +251,37 @@ function Thread({ user, peer, chats, blocked, onBack, onCall }) {
       <div className="th-body" onClick={() => setMenu(false)}>
         {msgs.length === 0 && <p className="th-empty">Say hello to {peer.name}. Keep payments inside Flare and never send money outside the app.</p>}
         {msgs.map((m) => (
-          <div key={m.id} className={`bub ${m.from === user.uid ? "me" : "them"}`}><Body m={m} mine={m.from === user.uid} onView={setView} /><small>{stamp(m.createdAt)}</small></div>
+          <div key={m.id} className={`bub ${m.from === user.uid ? "me" : "them"}`} onClick={(e) => pick(e, m)}>
+            {m.replyTo && !m.deleted && (
+              <div style={{ borderLeft: "3px solid #34c6ff", background: "rgba(0,0,0,.12)", borderRadius: 8, padding: "4px 8px", marginBottom: 4, fontSize: 13 }}>
+                <b>{m.replyTo.from === user.uid ? "You" : peer.name}</b><br />{m.replyTo.text}
+              </div>
+            )}
+            <Body m={m} mine={m.from === user.uid} onView={setView} />
+            <small>{m.edited && !m.deleted ? "edited · " : ""}{clock(m.createdAt)}{m.from === user.uid && !m.call && !m.deleted && <Ticks m={m} chat={chat} peer={peer.uid} />}</small>
+          </div>
         ))}
         <div ref={end} />
       </div>
 
       {up && <div className="th-up">Sending {up.name}… {up.pct}%</div>}
       {err && <p className="msg err th-err">{err}</p>}
+
+      {(reply || editing) && (
+        <div className="th-up" style={{ display: "flex", gap: 8 }}>
+          <span style={{ flex: 1, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }}>{editing ? "Editing: " + editing.text : "Replying to: " + reply.text}</span>
+          <button type="button" onClick={() => { if (editing) setText(""); setEditing(null); setReply(null); }} aria-label="Cancel" style={{ border: 0, background: "none", color: "inherit" }}>✕</button>
+        </div>
+      )}
+      {picked && createPortal(
+        <div className="scrim" style={{ zIndex: 95 }} onClick={() => setPicked(null)}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            {!iBlocked && <Btn type="button" className="block" onClick={() => startReply(picked)}>Reply</Btn>}
+            {!iBlocked && picked.from === user.uid && !picked.call && (picked.kind || "text") === "text" && <Btn type="button" className="block" onClick={() => startEdit(picked)}>Edit</Btn>}
+            {picked.from === user.uid && <Btn type="button" className="block" onClick={() => remove(picked)}>Delete</Btn>}
+            <Btn type="button" className="block" onClick={() => setPicked(null)}>Cancel</Btn>
+          </div>
+        </div>, document.body)}
 
       {iBlocked ? (
         <div className="th-block"><span>You blocked {peer.name}.</span><button onClick={toggleBlock}>Unblock</button></div>
@@ -224,7 +294,7 @@ function Thread({ user, peer, chats, blocked, onBack, onCall }) {
       ) : (
         <form className="th-bar" onSubmit={sendText}>
           <button type="button" className="rb" onClick={() => file.current.click()} aria-label="Attach">{Ico.attach}</button>
-          <input placeholder="Message…" value={text} onChange={(e) => setText(e.target.value)} maxLength={2000} enterKeyHint="send" />
+          <input ref={input} placeholder="Message…" value={text} onChange={(e) => setText(e.target.value)} maxLength={2000} enterKeyHint="send" />
           {text.trim()
             ? <button disabled={busy} aria-label="Send">{Ico.send}</button>
             : <button type="button" onClick={startVoice} disabled={busy} aria-label="Record voice note">{Ico.mic}</button>}
