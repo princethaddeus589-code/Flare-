@@ -18,7 +18,25 @@ async function saveCallToChat(user, peer, callId, status, secs) {
   } catch (e) { console.warn("Call not saved to chat", e); }
 }
 
-export default function CallLayer({ user, request, onRequestDone }) {
+const Round = ({ icon, label, bg = "#000", onClick }) => (
+  <button type="button" onClick={onClick} style={{ background: "none", border: 0, color: "#fff", display: "grid", justifyItems: "center", gap: 8, fontSize: 14 }}>
+    <span style={{ width: 66, height: 66, borderRadius: "50%", background: bg, display: "grid", placeItems: "center", fontSize: 26 }}>{icon}</span>{label}
+  </button>
+);
+function CallScreen({ name, status, onMinimize, children }) {
+  return (
+    <div style={{ position: "fixed", inset: 0, zIndex: 120, background: "#0b0b0c", color: "#fff", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "space-between", padding: "calc(env(safe-area-inset-top, 0px) + 16px) 16px calc(env(safe-area-inset-bottom, 0px) + 16px)" }}>
+      <div style={{ textAlign: "center", width: "100%", position: "relative" }}>
+        <button type="button" onClick={onMinimize} aria-label="Minimize" style={{ position: "absolute", left: 0, top: 0, width: 44, height: 44, borderRadius: "50%", border: 0, background: "#222", color: "#fff", fontSize: 20 }}>⌄</button>
+        <h2 style={{ padding: "0 52px" }}>{name}</h2><p style={{ opacity: 0.6 }}>{status}</p>
+      </div>
+      <div style={{ width: 180, height: 180, borderRadius: "50%", background: "#2c2c30", display: "grid", placeItems: "center", fontSize: 72 }}>{(name || "?")[0].toUpperCase()}</div>
+      <div style={{ width: "100%", maxWidth: 420, background: "#222", borderRadius: 32, padding: "22px 8px", display: "flex", justifyContent: "space-around" }}>{children}</div>
+    </div>
+  );
+}
+
+export default function CallLayer({ user, request, onRequestDone, onChat }) {
   const [incoming, setIncoming] = useState(null);
   const [call, setCall] = useState(null); // { id, name, status }
   const [muted, setMuted] = useState(false); const [secs, setSecs] = useState(0); const [note, setNote] = useState("");
@@ -83,7 +101,7 @@ export default function CallLayer({ user, request, onRequestDone }) {
     statusRef.current = "ringing";
     log.current = { id: callRef.id, peer, at: null };
     api("push", { action: "call", callId: callRef.id }).catch(() => {});
-    setCall({ id: callRef.id, name: peer.name, status: "ringing" });
+    setCall({ id: callRef.id, uid: peer.uid, name: peer.name, status: "ringing" });
 
     let answered = false;
     subs.current.push(onSnapshot(callRef, async (s) => {
@@ -115,7 +133,7 @@ export default function CallLayer({ user, request, onRequestDone }) {
     await p.setRemoteDescription(new RTCSessionDescription(c.offer));
     const answer = await p.createAnswer(); await p.setLocalDescription(answer);
     await updateDoc(callRef, { answer: { type: answer.type, sdp: answer.sdp }, status: "active" });
-    setCall({ id: c.id, name: c.callerName, status: "active" });
+    setCall({ id: c.id, uid: c.callerId, name: c.callerName, status: "active" });
     subs.current.push(onSnapshot(callRef, (s) => { const d = s.data(); if (d && DONE.includes(d.status)) teardown(); }));
     subs.current.push(onSnapshot(collection(callRef, "callerCandidates"), (s) => s.docChanges().forEach((ch) => ch.type === "added" && addIce(ch.doc.data()))));
   };
@@ -168,7 +186,7 @@ export default function CallLayer({ user, request, onRequestDone }) {
     <audio ref={audio} autoPlay playsInline />
     {note && !call && !incoming && <div className="callnote" onClick={() => setNote("")}>{note}</div>}
     {mini && (call || incoming) && (
-      <div style={{ position: "fixed", zIndex: 200, left: 8, right: 8, top: "calc(env(safe-area-inset-top, 0px) + 8px)", display: "flex", gap: 8, alignItems: "center", background: "#111", color: "#fff", borderRadius: 16, padding: "10px 12px" }}>
+      <div style={{ position: "fixed", zIndex: 200, left: 8, right: 8, top: "calc(env(safe-area-inset-top, 0px) + 72px)", display: "flex", gap: 8, alignItems: "center", background: "#111", color: "#fff", borderRadius: 16, padding: "10px 12px" }}>
         <b style={{ flex: 1 }} onClick={() => setMini(false)}>📞 {call ? `${call.name} · ${call.status === "active" ? mmss(secs) : "Calling…"}` : `${incoming.callerName} is calling…`}</b>
         {call ? <button className="adminbtn" style={{ background: "#d33", margin: 0 }} onClick={hangup}>End</button> : <>
           <button className="adminbtn" style={{ background: "#d33", margin: 0 }} onClick={decline}>Decline</button>
@@ -177,28 +195,18 @@ export default function CallLayer({ user, request, onRequestDone }) {
       </div>
     )}
     {incoming && !call && !mini && (
-      <div className="callui">
-        <div className="big">{(incoming.callerName || "?")[0].toUpperCase()}</div>
-        <h2>{incoming.callerName}</h2><p>Incoming voice call…</p>
-        <button className="cb" onClick={() => setMini(true)}>Show chat</button>
-        <div className="callbtns">
-          <button className="cb red" onClick={decline}>Decline</button>
-          <button className="cb green" onClick={accept}>Accept</button>
-        </div>
-      </div>
+      <CallScreen name={incoming.callerName} status="Incoming voice call…" onMinimize={() => setMini(true)}>
+        <Round icon="✕" label="Decline" bg="#c42b3a" onClick={decline} />
+        <Round icon="💬" label="Message" onClick={() => { setMini(true); onChat(incoming.callerId, incoming.callerName); }} />
+        <Round icon="📞" label="Accept" bg="#1a9d55" onClick={accept} />
+      </CallScreen>
     )}
     {call && !mini && (
-      <div className="callui">
-        <div className="big">{(call.name || "?")[0].toUpperCase()}</div>
-        <h2>{call.name}</h2>
-        <p>{call.status === "active" ? mmss(secs) : "Calling…"}</p>
-        {note && <p>{note}</p>}
-        <button className="cb" onClick={() => setMini(true)}>Show chat</button>
-        <div className="callbtns">
-          <button className="cb" onClick={toggleMute}>{muted ? "Unmute" : "Mute"}</button>
-          <button className="cb red" onClick={hangup}>End</button>
-        </div>
-      </div>
+      <CallScreen name={call.name} status={note || (call.status === "active" ? mmss(secs) : "Calling…")} onMinimize={() => setMini(true)}>
+        <Round icon={muted ? "🔇" : "🎙️"} label={muted ? "Unmute" : "Mute"} bg={muted ? "#666" : "#000"} onClick={toggleMute} />
+        <Round icon="✕" label="End" bg="#c42b3a" onClick={hangup} />
+        <Round icon="💬" label="Message" onClick={() => { setMini(true); onChat(call.uid, call.name); }} />
+      </CallScreen>
     )}
   </>);
 }
