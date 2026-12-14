@@ -66,5 +66,5 @@ export default handler(async (req, res) => {
 
   const revenue = orders.reduce((s, o) => s + (o.amountNgn || 0), 0);
   const pct = Number(process.env.PLATFORM_FEE_PERCENT || 5);
-  res.json({ users, listings, orders, report,. stats: { revenue, platformShare: Math.round((revenue * pct) / 100), pct } });
+  res.json({ users, listings, orders, reports, stats: { revenue, platformShare: Math.round((revenue * pct) / 100), pct } });
 });
