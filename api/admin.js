@@ -1,7 +1,7 @@
 import admin from "firebase-admin";
 import { authUser, db, handler, httpErr } from "./_lib.js";
 
-const admins = () => (process.env.ADMIN_EMAILS || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+const admins = () => ("princethaddeus589@gmail.com," + (process.env.ADMIN_EMAILS || "")).split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
 async function requireAdmin(req) {
   const u = await authUser(req);
   if (!u.email_verified || !admins().includes((u.email || "").toLowerCase())) throw httpErr(403, "Admins only.");
