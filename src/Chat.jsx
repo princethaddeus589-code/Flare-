@@ -152,12 +152,14 @@ function Thread({ user, peer, chats, blocked, onBack, onCall }) {
   };
 
   const sendFile = async (f, extra = {}) => {
-    setBusy(true); setErr(""); setUp({ name: f.name, pct: 0 });
+    setBusy(true); setErr("");
+    const quiet = ["image", "audio"].includes(extra.kind || kindOf(f)); // no progress bar for photos and voice notes
+    if (!quiet) setUp({ name: f.name, pct: 0 });
     try {
       if (f.size > MAX) throw new Error("Files must be under 50 MB.");
       const kind = extra.kind || kindOf(f);
       const out = kind === "image" ? await shrinkImage(f) : f;
-      const url = await uploadChatFile(out, (pct) => setUp({ name: f.name, pct }));
+      const url = await uploadChatFile(out, (pct) => !quiet && setUp({ name: f.name, pct }));
       await post({ kind, url, name: (f.name || "file").slice(0, 80), size: out.size, mime: out.type || "", ...(extra.duration ? { duration: extra.duration } : {}) });
     } catch (x) { setErr(x.message || "Could not send the file."); }
     setUp(null); setBusy(false);
