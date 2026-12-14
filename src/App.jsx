@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { onAuthStateChanged, signOut } from "firebase/auth";
-import { collection, deleteDoc, doc, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, where } from "firebase/firestore";
+import { updateDoc, collection, deleteDoc, doc, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, where } from "firebase/firestore";
 import { auth, db } from "./firebase.js";
 import { api } from "./api.js";
 import Intro from "./Intro.jsx";
@@ -83,6 +83,13 @@ export default function App() {
             }
           });
         }
+        // Tell senders their messages reached this phone (two grey ticks)
+        list.forEach((c) => {
+          const at = (t) => t?.toMillis?.() || 0;
+          if (c.lastFrom && c.lastFrom !== user.uid && at(c.lastAt) > at(c.delivered?.[user.uid])) {
+            updateDoc(doc(db, "chats", c.id), { ["delivered." + user.uid]: serverTimestamp() }).catch(() => {});
+          }
+        });
         seen.current = Object.fromEntries(list.map((c) => [c.id, secs(c.lastAt)]));
         setChats(list); setChatsReady(true);
       }, () => {});
@@ -156,6 +163,6 @@ export default function App() {
     {toast && <div className="toast" role="status">{toast}</div>}
     {authOpen && <Auth onClose={() => setAuthOpen(false)} />}
     {detail && <Detail i={detail} user={user} isAdmin={isAdmin} onChat={startChat} onClose={() => setDetail(null)} openAuth={() => { setDetail(null); needAuth(); }} />}
-    {user && <CallLayer user={user} request={callTo} onRequestDone={() => setCallTo(null)} />}
+    {user && <CallLayer user={user} request={callTo} onRequestDone={() => setCallTo(null)} onChat={startChat} />}
   </>);
 }
