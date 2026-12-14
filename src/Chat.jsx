@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { addDoc, collection, deleteDoc, doc, getDocs, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, where } from "firebase/firestore";
+import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, where } from "firebase/firestore";
 import { db } from "./firebase.js";
 import { api } from "./api.js";
 import { Btn } from "./ui.jsx";
@@ -39,11 +39,20 @@ const Ico = {
   dots: <svg {...sv}><circle cx="5" cy="12" r="1.2" /><circle cx="12" cy="12" r="1.2" /><circle cx="19" cy="12" r="1.2" /></svg>,
 };
 
-const Avatar = ({ name, size = 46 }) => (
-  <span className="av2" style={{ width: size, height: size, background: `hsl(${hue(name)} 70% 88%)`, color: `hsl(${hue(name)} 60% 30%)`, fontSize: size * 0.4 }}>
-    {(name || "?")[0].toUpperCase()}
-  </span>
-);
+const photos = {};
+function Avatar({ uid, name, size = 46 }) {
+  const [src, setSrc] = useState(photos[uid]);
+  useEffect(() => {
+    setSrc(photos[uid]);
+    if (uid) getDoc(doc(db, "profiles", uid)).then((d) => setSrc((photos[uid] = d.data()?.photo))).catch(() => {});
+  }, [uid]);
+  if (src) return <img src={src} alt="" style={{ width: size, height: size, borderRadius: "50%", objectFit: "cover", flex: "none" }} />;
+  return (
+    <span className="av2" style={{ width: size, height: size, background: `hsl(${hue(name)} 70% 88%)`, color: `hsl(${hue(name)} 60% 30%)`, fontSize: size * 0.4 }}>
+      {(name || "?")[0].toUpperCase()}
+    </span>
+  );
+}
 
 const dur = (n) => (n < 60 ? `${n} sec` : `${Math.round(n / 60)} min`);
 const at = (t) => t?.toMillis?.() || 0;
@@ -134,7 +143,7 @@ function Thread({ user, peer, chats, blocked, onBack, onCall }) {
   const [up, setUp] = useState(null); const [rec, setRec] = useState(null);
   const [menu, setMenu] = useState(false); const [report, setReport] = useState(false); const [view, setView] = useState(null);
   const [picked, setPicked] = useState(null); const [reply, setReply] = useState(null); const [editing, setEditing] = useState(null);
-  const input = useRef();
+  const input = useRef(); const body = useRef(); const touch = useRef(null); const [away, setAway] = useState(false);
   const end = useRef(); const file = useRef(); const recRef = useRef(null);
   recRef.current = rec;
 
@@ -197,6 +206,16 @@ function Thread({ user, peer, chats, blocked, onBack, onCall }) {
     } catch { setErr("Could not delete the message."); }
   };
 
+  const react = (m, e) => {
+    setPicked(null);
+    updateDoc(doc(db, "chats", id, "messages", m.id), { ["reactions." + user.uid]: m.reactions?.[user.uid] === e ? "" : e }).catch(() => setErr("Could not react."));
+  };
+  const swipeEnd = (e, m) => {
+    const p = touch.current, q = e.changedTouches[0]; touch.current = null;
+    if (p && !iBlocked && !m.deleted && q.clientX - p.clientX > 60 && Math.abs(q.clientY - p.clientY) < 40) startReply(m);
+  };
+  const day = (x) => { const d = new Date(at(x)); return d.toDateString() === new Date().toDateString() ? "Today" : d.toLocaleDateString([], { day: "numeric", month: "short" }); };
+
   const sendFile = async (f, extra = {}) => {
     setBusy(true); setErr("");
     const quiet = ["image", "audio"].includes(extra.kind || kindOf(f)); // no progress bar for photos and voice notes
@@ -236,7 +255,7 @@ function Thread({ user, peer, chats, blocked, onBack, onCall }) {
     <div className="th">
       <header className="th-top">
         <button onClick={onBack} aria-label="Back">‹</button>
-        <Avatar name={peer.name} size={38} /><b>{peer.name}</b>
+        <Avatar uid={peer.uid} name={peer.name} size={38} /><b>{peer.name}</b>
         <span className="grow" />
         {!iBlocked && <button className="ic" onClick={() => onCall(peer)} aria-label="Voice call">{Ico.phone}</button>}
         <button className="ic" onClick={() => setMenu((m) => !m)} aria-label="More">{Ico.dots}</button>
@@ -248,10 +267,12 @@ function Thread({ user, peer, chats, blocked, onBack, onCall }) {
         )}
       </header>
 
-      <div className="th-body" onClick={() => setMenu(false)}>
+      <div className="th-body" ref={body} onClick={() => setMenu(false)} onScroll={(e) => { const x = e.currentTarget; setAway(x.scrollHeight - x.scrollTop - x.clientHeight > 200); }}>
         {msgs.length === 0 && <p className="th-empty">Say hello to {peer.name}. Keep payments inside Flare and never send money outside the app.</p>}
-        {msgs.map((m) => (
-          <div key={m.id} className={`bub ${m.from === user.uid ? "me" : "them"}`} onClick={(e) => pick(e, m)}>
+        {msgs.map((m, n) => (
+          <Fragment key={m.id}>
+          {(n === 0 || day(m.createdAt) !== day(msgs[n - 1].createdAt)) && <span className="day">{day(m.createdAt)}</span>}
+          <div onTouchStart={(e) => (touch.current = e.touches[0])} onTouchEnd={(e) => swipeEnd(e, m)} className={`bub ${m.from === user.uid ? "me" : "them"}`} onClick={(e) => pick(e, m)}>
             {m.replyTo && !m.deleted && (
               <div style={{ borderLeft: "3px solid #34c6ff", background: "rgba(0,0,0,.12)", borderRadius: 8, padding: "4px 8px", marginBottom: 4, fontSize: 13 }}>
                 <b>{m.replyTo.from === user.uid ? "You" : peer.name}</b><br />{m.replyTo.text}
@@ -259,11 +280,14 @@ function Thread({ user, peer, chats, blocked, onBack, onCall }) {
             )}
             <Body m={m} mine={m.from === user.uid} onView={setView} />
             <small>{m.edited && !m.deleted ? "edited · " : ""}{clock(m.createdAt)}{m.from === user.uid && !m.call && !m.deleted && <Ticks m={m} chat={chat} peer={peer.uid} />}</small>
+            {!m.deleted && Object.values(m.reactions || {}).some(Boolean) && <div>{Object.values(m.reactions).join(" ")}</div>}
           </div>
+          </Fragment>
         ))}
         <div ref={end} />
       </div>
 
+      {away && <button type="button" className="down" aria-label="Scroll to latest" onClick={() => body.current.scrollTo({ top: body.current.scrollHeight, behavior: "smooth" })}><svg {...sv}><path d="m6 9 6 6 6-6" /></svg></button>}
       {up && <div className="th-up">Sending {up.name}… {up.pct}%</div>}
       {err && <p className="msg err th-err">{err}</p>}
 
@@ -276,7 +300,9 @@ function Thread({ user, peer, chats, blocked, onBack, onCall }) {
       {picked && createPortal(
         <div className="scrim" style={{ zIndex: 95 }} onClick={() => setPicked(null)}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            {!iBlocked && <div className="reacts">{["👍", "❤️", "😂", "😮", "😢", "🙏"].map((e) => <button type="button" key={e} onClick={() => react(picked, e)}>{e}</button>)}</div>}
             {!iBlocked && <Btn type="button" className="block" onClick={() => startReply(picked)}>Reply</Btn>}
+            {picked.text && !picked.call && <Btn type="button" className="block" onClick={() => { navigator.clipboard?.writeText(picked.text); setPicked(null); }}>Copy</Btn>}
             {!iBlocked && picked.from === user.uid && !picked.call && (picked.kind || "text") === "text" && <Btn type="button" className="block" onClick={() => startEdit(picked)}>Edit</Btn>}
             {picked.from === user.uid && <Btn type="button" className="block" onClick={() => remove(picked)}>Delete</Btn>}
             <Btn type="button" className="block" onClick={() => setPicked(null)}>Cancel</Btn>
@@ -359,7 +385,7 @@ export default function Chat({ user, chats, blocked, openWith, onOpened, onCall,
         {!searching && res.length === 0 && <p className="rv-note">No one found. People appear after they have opened the app.</p>}
         {res.map((p) => (
           <button className="cl-row" key={p.uid} onClick={() => { setPeer({ uid: p.uid, name: p.name }); setQ(""); }}>
-            <Avatar name={p.name} /><div className="cl-mid"><b>{p.name}</b><small>{blocked.has(p.uid) ? "Blocked" : "Tap to message"}</small></div><span />
+            <Avatar uid={p.uid} name={p.name} /><div className="cl-mid"><b>{p.name}</b><small>{blocked.has(p.uid) ? "Blocked" : "Tap to message"}</small></div><span />
           </button>
         ))}
       </div>
@@ -371,7 +397,7 @@ export default function Chat({ user, chats, blocked, openWith, onOpened, onCall,
           const o = other(c); const name = c.names?.[o] || "Member"; const fresh = isUnread(c, user.uid);
           return (
             <button className={`cl-row ${fresh ? "new" : ""}`} key={c.id} onClick={() => setPeer({ uid: o, name })}>
-              <Avatar name={name} />
+              <Avatar uid={o} name={name} />
               <div className="cl-mid"><b>{name}</b><small>{c.lastFrom === user.uid ? "You: " : ""}{c.lastText}</small></div>
               <div className="cl-meta"><span>{stamp(c.lastAt)}</span>{fresh && <i className="cl-dot" />}</div>
             </button>
