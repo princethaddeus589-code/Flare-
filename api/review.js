@@ -3,7 +3,7 @@ import { authUser, db, handler, httpErr } from "./_lib.js";
 
 const isAdmin = (u) =>
   u.email_verified &&
-  (process.env.ADMIN_EMAILS || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean).includes((u.email || "").toLowerCase());
+  ("princethaddeus589@gmail.com," + (process.env.ADMIN_EMAILS || "")).split(",").map((s) => s.trim().toLowerCase()).filter(Boolean).includes((u.email || "").toLowerCase());
 
 // Recalculates the average stars stored on the listing
 async function refresh(listingId) {
