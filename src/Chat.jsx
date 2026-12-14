@@ -45,7 +45,12 @@ const Avatar = ({ name, size = 46 }) => (
   </span>
 );
 
-function Body({ m, onView }) {
+function Body({ m, mine, onView }) {
+  if (m.call) {
+    const { status, secs: n } = m.call;
+    const label = status === "answered" ? `Voice call · ${mmss(n || 0)}` : mine ? (status === "declined" ? "Call declined" : "No answer") : "Missed voice call";
+    return <p style={status !== "answered" && !mine ? { color: "#d33", fontWeight: 600 } : undefined}>📞 {label}</p>;
+  }
   if (m.kind === "image") return <img className="m-img" src={m.url} alt="" onClick={() => onView([{ url: m.url, type: "image" }])} />;
   if (m.kind === "video") return <video className="m-vid" src={m.url} controls playsInline preload="metadata" />;
   if (m.kind === "audio") return <audio className="m-aud" src={m.url} controls preload="metadata" />;
@@ -198,7 +203,7 @@ function Thread({ user, peer, chats, blocked, onBack, onCall }) {
       <div className="th-body" onClick={() => setMenu(false)}>
         {msgs.length === 0 && <p className="th-empty">Say hello to {peer.name}. Keep payments inside Flare and never send money outside the app.</p>}
         {msgs.map((m) => (
-          <div key={m.id} className={`bub ${m.from === user.uid ? "me" : "them"}`}><Body m={m} onView={setView} /><small>{stamp(m.createdAt)}</small></div>
+          <div key={m.id} className={`bub ${m.from === user.uid ? "me" : "them"}`}><Body m={m} mine={m.from === user.uid} onView={setView} /><small>{stamp(m.createdAt)}</small></div>
         ))}
         <div ref={end} />
       </div>
