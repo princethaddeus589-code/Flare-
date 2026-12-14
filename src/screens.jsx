@@ -179,8 +179,7 @@ export function Profile({ user, profile, items, favs, onOpen, openAuth, signOut 
   </>);
 }
 
-export function Detail({ i, user, isAdmin, onClose, openAuth }) {
-  const items = itemsOf(i);
+export function Detail({ i, user, isAdmin, onClose, openAuth, onChat }) {
   const firstPriced = items.findIndex((m) => m.price);
   const [sel, setSel] = useState(firstPriced >= 0 ? firstPriced : null);
   const [view, setView] = useState(null);
@@ -210,6 +209,7 @@ export function Detail({ i, user, isAdmin, onClose, openAuth }) {
           {amount && <Btn className="block" icon={I.lock} onClick={pay} disabled={busy}>{busy ? "Opening Paystack…" : `Pay ${naira(amount)} securely`}</Btn>}
           <div className="two">
             {wa && <Btn kind="wa" icon={Icon.chat} onClick={() => window.open(`https://wa.me/${wa}?text=${encodeURIComponent(`Hi, I saw "${i.title}" on Flare.`)}`, "_blank")}>WhatsApp</Btn>}
+                   <Btn kind="ghost" className="block" icon={Icon.chat} onClick={() => (user ? onChat(i.uid, i.owner) : openAuth())}>Message {i.owner || "seller"}</Btn>
             {i.email && <Btn kind="ghost" icon={Icon.mail} onClick={() => (location.href = `mailto:${i.email}?subject=${encodeURIComponent(i.title)}`)}>Email</Btn>}
           </div></>}
         <Reviews i={i} user={user} isAdmin={isAdmin} openAuth={openAuth} />
